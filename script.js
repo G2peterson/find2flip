@@ -23,33 +23,70 @@
     t = setTimeout(() => mark(Math.round(track.scrollLeft / track.clientWidth)), 60);
   });
 
-  const zip = document.getElementById('zip');
-  const where = document.getElementById('where');
-  let near = '';
-  function setNear(v, label) {
-    near = v;
-    where.textContent = v ? 'Searching near ' + label + '. Tap a spot type.' : 'Enter a zip code or use your location, then tap a spot type.';
-    document.querySelectorAll('.chip').forEach(c => {
-      if (v) { c.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.dataset.q + ' near ' + v); c.target = '_blank'; c.rel = 'noopener'; c.removeAttribute('aria-disabled'); }
-      else { c.removeAttribute('href'); c.setAttribute('aria-disabled', 'true'); }
-    });
-  }
-  if (zip) {
-    setNear('', '');
+  // Finders: zip/location and spot picks work in either order.
+  // One pulse always points at the next step.
+  document.querySelectorAll('.finder-card').forEach(card => {
+    const zip = card.querySelector('.zip');
+    const where = card.querySelector('.where');
+    const pick = card.querySelector('.pick');
+    const show = card.querySelector('.show');
+    const results = card.querySelector('.results');
+    const chips = [...card.querySelectorAll('.chip')];
+    const idle = where.textContent;
+    let near = '', label = '', shown = false;
+
+    const picked = () => chips.filter(c => c.getAttribute('aria-pressed') === 'true');
+
+    function update() {
+      const ready = !!near, any = picked().length > 0;
+      zip.classList.toggle('pulse', !ready);
+      pick.classList.toggle('pulse', ready && !any);
+      show.classList.toggle('pulse', ready && any && !shown);
+      show.disabled = !(ready && any);
+      if (!ready) where.textContent = any ? 'Now add a zip code or tap Use my location.' : idle;
+      else if (!any) where.textContent = 'Searching near ' + label + '. Now pick one or more below.';
+      else where.textContent = shown ? 'Here you go. Tap a link to open Google Maps.' : 'Searching near ' + label + '. Tap ' + show.textContent + '.';
+      if (shown) render();
+    }
+
+    function render() {
+      results.textContent = '';
+      if (!near) return;
+      picked().forEach(c => {
+        const a = document.createElement('a');
+        a.className = 'btn';
+        a.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c.dataset.q + ' near ' + near);
+        a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = c.textContent + ' near ' + label + ' \u2197';
+        results.append(a);
+      });
+    }
+
+    chips.forEach(c => c.addEventListener('click', () => {
+      c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true'));
+      update();
+    }));
+
     zip.addEventListener('input', () => {
       zip.value = zip.value.replace(/\D/g, '').slice(0, 5);
-      if (zip.value.length === 5) setNear(zip.value, zip.value); else if (!near.includes(',')) setNear('', '');
+      if (zip.value.length === 5) { near = zip.value; label = zip.value; }
+      else if (!near.includes(',')) { near = ''; label = ''; shown = false; results.textContent = ''; }
+      update();
     });
-    document.getElementById('useLoc').addEventListener('click', () => {
+
+    card.querySelector('.use-loc').addEventListener('click', () => {
       if (!navigator.geolocation) { where.textContent = 'Location is not available. Enter a zip code.'; return; }
       where.textContent = 'Finding you...';
       navigator.geolocation.getCurrentPosition(
-        p => setNear(p.coords.latitude.toFixed(3) + ',' + p.coords.longitude.toFixed(3), 'your location'),
+        pos => { near = pos.coords.latitude.toFixed(3) + ',' + pos.coords.longitude.toFixed(3); label = 'you'; zip.value = ''; update(); },
         () => { where.textContent = 'Location was blocked. Enter a zip code instead.'; }
       );
     });
-    document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', e => { if (!near) { e.preventDefault(); zip.focus(); } }));
-  }
+
+    show.addEventListener('click', () => { shown = true; render(); update(); });
+
+    update();
+  });
 
   document.querySelectorAll('[data-tbd]').forEach(a => a.addEventListener('click', e => e.preventDefault()));
 
